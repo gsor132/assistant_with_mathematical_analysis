@@ -237,6 +237,111 @@ class StudyBot:
             )
             logger.info(f"Пользователь {user_id} выбрал группу {group}")
 
+    def calculate_reminder_dates(self, lecture_date: datetime, group: str) -> List[datetime]:
+        schedule = self.group_schedule[group]
+
+        first_reminder = lecture_date.replace(hour=20, minute=0, second=0, microsecond=0)
+
+        second_reminder = lecture_date + timedelta(days=2)
+        second_reminder = second_reminder.replace(hour=10, minute=0, second=0, microsecond=0)
+
+        seminar_day = schedule["seminar"]
+        days_to_seminar = {
+            "понедельник": 0, "вторник": 1, "среда": 2, "четверг": 3,
+            "пятница": 4, "суббота": 5, "воскресенье": 6
+        }
+
+        lecture_weekday = lecture_date.weekday()
+        seminar_weekday = days_to_seminar[seminar_day]
+
+        days_until_seminar = (seminar_weekday - lecture_weekday) % 7
+        if days_until_seminar == 0:
+            days_until_seminar = 7
+
+        seminar_date = lecture_date + timedelta(days=days_until_seminar)
+        third_reminder = seminar_date - timedelta(days=2)
+        third_reminder = third_reminder.replace(hour=18, minute=0, second=0, microsecond=0)
+
+        return [first_reminder, second_reminder, third_reminder]
+
+    async def send_reminder(self, user_id: int, lecture_num: int, reminder_type: str):
+        try:
+            if lecture_num not in self.lecture_files:
+                logger.warning(f"Лекция {lecture_num} не найдена для напоминания")
+                return
+
+            file_path = os.path.join(self.theory_folder, self.lecture_files[lecture_num])
+
+            if os.path.exists(file_path):
+                reminder_texts = {
+                    "first": "🌅 Время повторить теорию! Первое повторение после лекции.",
+                    "second": "📚 Время для второго повторения теории!",
+                    "third": "🎯 Последнее повторение перед семинаром!"
+                }
+
+                message = f"{reminder_texts[reminder_type]}\n\n📖 Лекция {lecture_num}"
+
+                await self.application.bot.send_message(
+                    chat_id=user_id,
+                    text=message,
+                    parse_mode=ParseMode.HTML
+                )
+
+                with open(file_path, 'rb') as file:
+                    await self.application.bot.send_document(
+                        chat_id=user_id,
+                        document=file,
+                        filename=f"Лекция_{lecture_num}.pdf",
+                        caption=f"📖 Лекция {lecture_num}",
+                        parse_mode=ParseMode.HTML
+                    )
+                logger.info(f"Отправлено напоминание {reminder_type} для лекции {lecture_num} пользователю {user_id}")
+        except Exception as e:
+            logger.error(f"Ошибка отправки напоминания: {e}")
+
+    async def check_reminders(self):
+        current_time = datetime.now()
+
+        for user_id, data in self.user_data.items():
+            if not data.get("group") or not data.get("lecture_reminders"):
+                continue
+
+            for lecture_num, reminders in data["lecture_reminders"].items():
+                for reminder in reminders:
+                    reminder_time = datetime.fromisoformat(reminder["time"])
+                    if (reminder_time <= current_time and
+                            not reminder.get("sent", False)):
+                        await self.send_reminder(
+                            int(user_id),
+                            int(lecture_num),
+                            reminder["type"]
+                        )
+                        reminder["sent"] = True
+                        self.save_user_data()
+
+    async def reminder_task(self):
+        while True:
+            try:
+                await self.check_reminders()
+                await asyncio.sleep(60)
+            except Exception as e:
+                logger.error(f"Ошибка в reminder_task: {e}")
+                await asyncio.sleep(60)
+
+    def run(self):
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+
+        try:
+            loop.create_task(self.reminder_task())
+            logger.info("🚀 Запускаем бота с системой напоминаний...")
+            self.application.run_polling()
+        except KeyboardInterrupt:
+            logger.info("⏹️ Бот остановлен пользователем")
+        except Exception as e:
+            logger.error(f"💥 Ошибка при запуске бота: {e}")
+        finally:
+            loop.close()
     def run(self):
         logger.info("🚀 Запускаем бота...")
         self.application.run_polling()
