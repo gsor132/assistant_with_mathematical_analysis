@@ -120,6 +120,145 @@ class StudyBot:
             parse_mode=ParseMode.HTML
         )
 
+    async def send_memory_theory(self, update: Update):
+        try:
+            memory_text = """
+    🧠 <b>Научный подход к запоминанию</b>
+
+    Кривая забывания Германа Эббингауза показывает, как мы теряем информацию со временем:
+
+    <b>Без повторения:</b>
+    • Через 1 час забывается ~50% информации
+    • Через 1 день забывается ~70%  
+    • Через 1 неделю забывается ~90%
+
+    <b>С грамотным повторением:</b>
+    • Первое повторение: через 1 день
+    • Второе повторение: через 2-3 дня
+    • Третье повторение: через неделю
+    • Дальнейшие повторения: с увеличивающимися интервалами
+
+    ✅ <b>Результат:</b> Информация переходит в долговременную память!
+            """
+
+            await update.message.reply_text(memory_text, parse_mode=ParseMode.HTML)
+
+            image_path = os.path.join(self.images_folder, "forgetting_curve.jpg")
+
+            if os.path.exists(image_path):
+                try:
+                    with open(image_path, 'rb') as photo:
+                        await update.message.reply_photo(
+                            photo=photo,
+                            caption="📊 <b>Кривая забывания Эббингауза</b>\n\nГрафик показывает эффективность повторений в разные промежутки времени",
+                            parse_mode=ParseMode.HTML
+                        )
+                    logger.info("✅ Изображение успешно отправлено!")
+                except Exception as photo_error:
+                    logger.error(f"❌ Ошибка при отправке изображения: {photo_error}")
+                    await self.try_alternative_image_formats(update, image_path)
+            else:
+                await update.message.reply_text(
+                    "📊 <b>Кривая забывания</b>\n\n"
+                    "Представьте график, где по вертикали - % запомненной информации, "
+                    "по горизонтали - время. Без повторения кривая резко падает вниз. "
+                    "С повторениями - остается на высоком уровне!",
+                    parse_mode=ParseMode.HTML
+                )
+
+            # Объясняем как работает бот
+            bot_explanation = """
+    🎯 <b>Как этот бот поможет вам:</b>
+
+    Этот бот использует принципы интервального повторения:
+
+    1. <b>Вечером в день лекции</b> - первое повторение (закрепление)
+    2. <b>Через 2 дня после лекции</b> - второе повторение (углубление)  
+    3. <b>За 2 дня до семинара</b> - третье повторение (подготовка)
+
+    Такой подход поможет вам запомнить теорию математического анализа на долгое время! 🚀
+            """
+
+            await update.message.reply_text(bot_explanation, parse_mode=ParseMode.HTML)
+
+        except Exception as e:
+            logger.error(f"Ошибка при отправке теории запоминания: {e}")
+            await update.message.reply_text(
+                "🧠 <b>Научный подход к запоминанию</b>\n\n"
+                "Исследования показывают: грамотное повторение в правильные моменты "
+                "помогает запомнить информацию в 3-5 раз эффективнее!\n\n"
+                "Этот бот напомнит вам повторить теорию в оптимальные сроки для лучшего запоминания.",
+                parse_mode=ParseMode.HTML
+            )
+
+    async def try_alternative_image_formats(self, update: Update, base_path: str):
+        alternative_extensions = ['.jpeg', '.png', '.gif', '.bmp']
+        base_name = os.path.splitext(base_path)[0]
+
+        for ext in alternative_extensions:
+            alt_path = base_name + ext
+            if os.path.exists(alt_path):
+                try:
+                    logger.info(f"Пробуем альтернативный формат: {alt_path}")
+                    with open(alt_path, 'rb') as photo:
+                        await update.message.reply_photo(
+                            photo=photo,
+                            caption="📊 <b>Кривая забывания Эббингауза</b>",
+                            parse_mode=ParseMode.HTML
+                        )
+                    logger.info(f"✅ Успешно отправлено изображение {alt_path}")
+                    return
+                except Exception as e:
+                    logger.error(f"Ошибка с альтернативным форматом {ext}: {e}")
+
+    async def memory_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        await self.send_memory_theory(update)
+
+    def setup_handlers(self):
+        self.application.add_handler(CommandHandler("start", self.start_command))
+        self.application.add_handler(CommandHandler("help", self.help_command))
+        self.application.add_handler(CommandHandler("lecture", self.lecture_command))
+        self.application.add_handler(CommandHandler("lectures", self.lectures_command))
+        self.application.add_handler(CommandHandler("mygroup", self.mygroup_command))
+        self.application.add_handler(CommandHandler("memory", self.memory_command))  # Новая команда
+        self.application.add_handler(CallbackQueryHandler(self.button_callback))
+
+    async def start_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        user_id = str(update.effective_user.id)
+
+        if user_id not in self.user_data:
+            self.user_data[user_id] = {
+                "group": None,
+                "lecture_reminders": {},
+                "last_lecture_date": None
+            }
+            self.save_user_data()
+
+        await self.send_memory_theory(update)
+
+        keyboard = [
+            [InlineKeyboardButton("Группа 1", callback_data="group_1")],
+            [InlineKeyboardButton("Группа 2", callback_data="group_2")],
+            [InlineKeyboardButton("Группа 3", callback_data="group_3")],
+            [InlineKeyboardButton("Группа 4", callback_data="group_4")],
+            [InlineKeyboardButton("Группа 5", callback_data="group_5")],
+            [InlineKeyboardButton("Группа 6", callback_data="group_6")],
+            [InlineKeyboardButton("Группа 7", callback_data="group_7")]
+        ]
+        reply_markup = InlineKeyboardMarkup(keyboard)
+
+        await update.message.reply_text(
+            "👋 Добро пожаловать в бота для повторения теории по математическому анализу!\n\n"
+            "📚 <b>Что умеет этот бот:</b>\n"
+            "• Автоматически напоминает о повторении теории\n"
+            "• Отправляет PDF лекции по вашему запросу\n"
+            "• Помогает запоминать информацию надолго\n"
+            "• Учитывает расписание вашей группы\n\n"
+            "Выберите вашу группу:",
+            reply_markup=reply_markup,
+            parse_mode=ParseMode.HTML
+        )
+
     async def help_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         help_text = """
 📚 Команды бота:
@@ -342,6 +481,7 @@ class StudyBot:
             logger.error(f"💥 Ошибка при запуске бота: {e}")
         finally:
             loop.close()
+
     def run(self):
         logger.info("🚀 Запускаем бота...")
         self.application.run_polling()
